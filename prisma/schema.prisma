@@ -1,0 +1,131 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id          String       @id @default(uuid())
+  name        String
+  code        String       @unique
+  status      String       @default("ACTIVE")
+  logoUrl     String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  assignments Assignment[]
+  users       User[]
+}
+
+model User {
+  id                 String       @id @default(uuid())
+  email              String?
+  fullName           String
+  role               String       @default("PARTICIPANT")
+  tenantId           String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  passwordHash       String?
+  createdAssessments Assessment[] @relation("CreatedAssessments")
+  sessions           Session[]
+  tenant             Tenant?      @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+}
+
+model Assessment {
+  id              String       @id @default(uuid())
+  titleKey        String
+  descriptionKey  String?
+  instructionsKey String?      // Yönerge/açıklama ekranı için
+  defaultLang     String       @default("tr")
+  type            String
+  createdById     String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  createdBy       User?        @relation("CreatedAssessments", fields: [createdById], references: [id], onDelete: SetNull)
+  assignments     Assignment[]
+  questions       Question[]
+}
+
+model Question {
+  id                 String     @id @default(uuid())
+  assessmentId       String
+  type               String
+  order              Int
+  required           Boolean    @default(true)
+  textKey            String
+  optionsConfig      String?
+  sectionTitle       String?    // Bölüm başlığı (örn: "BÖLÜM 1: İletişimsel İç Görü")
+  sectionDescription String?    // Bölüm açıklaması
+  answers            Answer[]
+  assessment         Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@index([assessmentId])
+}
+
+model Assignment {
+  id           String     @id @default(uuid())
+  tenantId     String
+  assessmentId String
+  accessCode   String?    @unique
+  validUntil   DateTime?
+  settings     String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  validFrom    DateTime?
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessions     Session[]
+
+  @@index([tenantId])
+  @@index([assessmentId])
+}
+
+model Session {
+  id           String     @id @default(uuid())
+  assignmentId String
+  userId       String
+  status       String
+  startedAt    DateTime   @default(now())
+  finishedAt   DateTime?
+  scoreData    String?
+  answers      Answer[]
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([assignmentId])
+  @@index([userId])  
+}
+
+model Answer {
+  id           String   @id @default(uuid())
+  sessionId    String
+  questionId   String
+  value        String?
+  responseTime Int?
+  question     Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId], name: "sessionId_questionId")
+  @@index([sessionId])
+  @@index([questionId])
+}
+
+model Translation {
+  id    String @id @default(uuid())
+  key   String
+  lang  String
+  value String
+
+  @@unique([key, lang])
+}
+
+model Setting {
+  id    String @id @default(uuid())
+  key   String @unique
+  value String
+}
