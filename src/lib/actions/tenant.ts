@@ -75,14 +75,29 @@ export async function getTenants() {
     }
 }
 
+import { getCurrentUser, isUserGlobalAdmin } from '@/lib/auth-utils';
+
 export async function getTenantsPaginated(page: number = 1, pageSize: number = 10, search?: string) {
+    const user = await getCurrentUser();
+    if (!user) throw new Error('Oturum açılmadı.');
+
+    const isGlobal = isUserGlobalAdmin(user);
+
     try {
-        const where = search ? {
-            OR: [
-                { name: { contains: search, mode: 'insensitive' as const } },
-                { code: { contains: search, mode: 'insensitive' as const } },
-            ],
-        } : {};
+        const where: any = {};
+
+        if (search) {
+            where.OR = [
+                { name: { contains: search } },
+                { code: { contains: search } },
+            ];
+        }
+
+        // If not global admin, only show user's own tenant
+        if (!isGlobal) {
+            if (!user.tenantId) return { items: [], total: 0 };
+            where.id = user.tenantId;
+        }
 
         const [total, items] = await Promise.all([
             prisma.tenant.count({ where }),

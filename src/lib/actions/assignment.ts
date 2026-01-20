@@ -3,7 +3,14 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 
-export async function assignAssessment(tenantId: string, assessmentId: string) {
+import { getCurrentUser, isUserGlobalAdmin } from '@/lib/auth-utils';
+
+export async function assignAssessment(tenantId: string, assessmentId: string, validFrom?: Date | null, validUntil?: Date | null) {
+    const user = await getCurrentUser();
+    if (!user || !isUserGlobalAdmin(user)) {
+        return { success: false, message: 'Bu işlem için yetkiniz yok.' };
+    }
+
     try {
         // Check if already assigned
         const existing = await prisma.assignment.findFirst({
@@ -19,7 +26,8 @@ export async function assignAssessment(tenantId: string, assessmentId: string) {
                 tenantId,
                 assessmentId,
                 accessCode: `ACCESS-${Math.floor(Math.random() * 10000)}`, // Generate simple access code
-                validFrom: new Date(),
+                validFrom: validFrom || new Date(), // Start now by default
+                validUntil: validUntil || null,
             }
         });
 
@@ -32,6 +40,11 @@ export async function assignAssessment(tenantId: string, assessmentId: string) {
 }
 
 export async function removeAssignment(assignmentId: string) {
+    const user = await getCurrentUser();
+    if (!user || !isUserGlobalAdmin(user)) {
+        return { success: false, message: 'Bu işlem için yetkiniz yok.' };
+    }
+
     try {
         // First, find all sessions linked to this assignment
         const sessions = await prisma.session.findMany({

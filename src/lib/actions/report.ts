@@ -3,14 +3,30 @@
 import prisma from '@/lib/prisma';
 import { getTranslations } from './translations';
 
+import { getCurrentUser, isUserGlobalAdmin } from '@/lib/auth-utils';
+
 export async function getReports(filters?: { tenantId?: string; assessmentId?: string }) {
+    const user = await getCurrentUser();
+    if (!user) return [];
+
+    const isGlobal = isUserGlobalAdmin(user);
+
     try {
+        const queryWhere: any = {
+            // ...(filters?.tenantId && { assignment: { tenantId: filters.tenantId } }),
+            ...(filters?.assessmentId && { assignment: { assessmentId: filters.assessmentId } }),
+        };
+
+        // If not global admin, force user's own tenant
+        if (!isGlobal) {
+            queryWhere.assignment = { ...queryWhere.assignment, tenantId: user.tenantId };
+        } else if (filters?.tenantId) {
+            // Global admin can choose specific tenant
+            queryWhere.assignment = { ...queryWhere.assignment, tenantId: filters.tenantId };
+        }
+
         const sessions = await prisma.session.findMany({
-            where: {
-                // status: 'COMPLETED', // Belki STARTED olanları da görmek isteyebiliriz, şimdilik COMPLETED kalsın
-                ...(filters?.tenantId && { assignment: { tenantId: filters.tenantId } }),
-                ...(filters?.assessmentId && { assignment: { assessmentId: filters.assessmentId } }),
-            },
+            where: queryWhere,
             include: {
                 user: {
                     select: {
@@ -80,10 +96,18 @@ export async function getReports(filters?: { tenantId?: string; assessmentId?: s
 }
 
 export async function getReportFilters() {
-    const tenants = await prisma.tenant.findMany({ select: { id: true, name: true } });
-    const assessments = await prisma.assessment.findMany({ select: { id: true, titleKey: true } });
+    const user = await getCurrentUser();
+    if (!user) return { tenants: [], assessments: [] };
+    const isGlobal = isUserGlobalAdmin(user);
 
-    // Translate assessment titles
+    let tenants: any[] = [];
+    if (isGlobal) {
+        tenants = await prisma.tenant.findMany({ select: { id: true, name: true } });
+    } else if (user.tenantId) {
+        tenants = await prisma.tenant.findMany({ where: { id: user.tenantId }, select: { id: true, name: true } });
+    }
+
+    const assessments = await prisma.assessment.findMany({ select: { id: true, titleKey: true } });
     const titles = await getTranslations(assessments.map(a => a.titleKey), 'tr');
 
     return {
@@ -96,15 +120,25 @@ export async function getReportFilters() {
 }
 
 export async function getDashboardStats() {
+    const user = await getCurrentUser();
+    if (!user) return null;
+    const isGlobal = isUserGlobalAdmin(user);
+
     try {
+        const where: any = {};
+        if (!isGlobal) {
+            where.assignment = { tenantId: user.tenantId };
+        }
+
         const [tenantCount, assessmentCount, sessionCount, completedSessionCount] = await Promise.all([
-            prisma.tenant.count(),
+            isGlobal ? prisma.tenant.count() : 1,
             prisma.assessment.count(),
-            prisma.session.count(),
-            prisma.session.count({ where: { status: 'COMPLETED' } })
+            prisma.session.count({ where }),
+            prisma.session.count({ where: { ...where, status: 'COMPLETED' } })
         ]);
 
         const recentSessions = await prisma.session.findMany({
+            where,
             take: 5,
             orderBy: { startedAt: 'desc' },
             include: {
@@ -119,8 +153,9 @@ export async function getDashboardStats() {
         });
 
         // Translate titles for recent sessions
-        const titleKeys = recentSessions.map(s => s.assignment.assessment.titleKey);
-        const transMap = await getTranslations(titleKeys, 'tr');
+        const recentTitleKeys = Array.from(new Set(recentSessions.map(s => s.assignment.assessment.titleKey)));
+        const transMap = await getTranslations(recentTitleKeys, 'tr');
+        const titleMap = transMap; // Alias for consistency if needed or just use transMap
 
         return {
             tenantCount,
