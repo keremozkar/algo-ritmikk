@@ -4,7 +4,7 @@ Run from repository root in PowerShell:
     .\push-to-algo-ritmik.ps1
 #>
 
-$repoUrl = 'https://github.com/keremozkar/algo-ritmik.git'
+$repoUrl = 'https://github.com/keremozkar/algo-ritmikk.git'
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Write-Error 'git is not installed or not in PATH. Install Git and rerun this script.'
